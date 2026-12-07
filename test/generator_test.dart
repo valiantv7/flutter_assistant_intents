@@ -90,7 +90,7 @@ actions:
   });
 
   group('generateSwift', () {
-    test('emits intents, parameters, phrases and the package re-export', () {
+    test('emits intents, parameters and phrases for the package preset', () {
       final swift = generateSwift(GeneratorConfig.fromYamlString(_config));
 
       expect(swift, contains('struct OrderCoffeeIntent: AppIntent'));
@@ -111,8 +111,12 @@ actions:
       expect(swift, contains(r'"Clean up my tasks in \(.applicationName)"'));
       expect(swift, contains('struct GeneratedAppShortcuts'));
       expect(swift, contains('systemImageName: "cup.and.saucer"'));
-      expect(swift, contains('struct GeneratedAppIntentsPackage'));
-      expect(swift, isNot(contains('AddTaskHostIntent')));
+      expect(
+        swift,
+        contains('struct AddTaskHostIntent: AppIntent'),
+        reason: 'package is now an alias of wrappers',
+      );
+      expect(swift, isNot(contains('GeneratedAppIntentsPackage')));
     });
 
     test('custom intents pass themselves as the confirming intent', () {
@@ -166,9 +170,22 @@ actions:
       expect(swift, endsWith('    }\n}\n'));
     });
 
-    test('emits no donations class without custom actions', () {
+    test('emits task-preset donations without custom actions', () {
       final swift = generateSwift(
         GeneratorConfig.fromYamlString('task_preset: wrappers'),
+      );
+
+      expect(swift, contains('GeneratedAssistantDonations'));
+      expect(
+        swift,
+        contains('registerDonation(forAction: '
+            '"flutter_assistant_intents.add_task")'),
+      );
+    });
+
+    test('emits no donations class for task_preset none without actions', () {
+      final swift = generateSwift(
+        GeneratorConfig.fromYamlString('task_preset: none'),
       );
 
       expect(swift, isNot(contains('GeneratedAssistantDonations')));
@@ -187,7 +204,7 @@ actions:
       for (final swift in [withShortcuts, withoutShortcuts]) {
         expect(
           swift,
-          contains('}\n\n/// Lets `AssistantIntents.instance.donateAction`'),
+          contains('}\n\n/// Lets `AssistantIntents.instance` donate'),
         );
         expect(swift, isNot(contains('\n\n\n')));
       }

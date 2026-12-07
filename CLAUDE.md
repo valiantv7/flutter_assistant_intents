@@ -51,9 +51,8 @@ ios/
         ├── FlutterAssistantIntentsPlugin.swift  # Channel registration + headless boot API
         ├── AssistantIntentBridge.swift          # PUBLIC bridge: intents → Dart (timeouty!)
         ├── AssistantConfirmation.swift          # AppIntentConfirming + payloady promptu (BEZ importu Flutter — da się typecheckować solo)
-        ├── AssistantDonations.swift             # IntentDonationManager dla wbudowanych intentów (donations.*)
-        ├── AssistantActionDonations.swift       # donations.action: rejestr donorów custom intentów (+ wygenerowane)
-        └── AssistantAppIntents.swift            # Built-in AppIntents + AppShortcutsProvider + AppIntentsPackage
+        ├── AssistantActionDonations.swift       # Rejestr donorów: donations.action + donations.* task presetu (po reserved id)
+        └── AssistantAppIntents.swift            # AppIntentsPackage (pusty; kompatybilność wstecz — plugin nie shipuje intentów)
 android/src/main/kotlin/tech/ravenlab/flutter_assistant_intents/
 ├── FlutterAssistantIntentsPlugin.kt     # Channel + shortcut-intent capture/dispatch
 ├── ShortcutsPublisher.kt                # pushDynamicShortcut (NIGDY setDynamicShortcuts!)
@@ -69,9 +68,9 @@ Kanał: `tech.ravenlab/flutter_assistant_intents`. Metody:
 | `handlers.registered` | Dart → native | — |
 | `shortcuts.update` | Dart → native | `AndroidShortcutsConfig.toMap()` (custom shortcut: opcjonalny `icon`) |
 | `shortcuts.reportUsed` | Dart → native | `{id}` (Android `reportShortcutUsed`, iOS no-op) |
-| `donations.addTask` | Dart → native | `{title, dueDate? (UTC ISO-8601), notes?}` |
-| `donations.completeTask` | Dart → native | `{title}` (Android no-op) |
-| `donations.queryTasks` | Dart → native | `{filter: 'today'\|'all'}` |
+| `donations.addTask` | Dart → native | `{title, dueDate? (UTC ISO-8601), notes?}` → iOS: donor `flutter_assistant_intents.add_task` w Runnerze |
+| `donations.completeTask` | Dart → native | `{title}` (iOS: donor `...complete_task`; Android no-op) |
+| `donations.queryTasks` | Dart → native | `{filter: 'today'\|'all'}` (iOS: donor `...query_tasks`) |
 | `donations.action` | Dart → native | `{action, parameters}` → bool (iOS: donor z `registerDonation(forAction:)` / wygenerowany; Android: `reportShortcutUsed` dla shortcutów z extra `custom:<action>`) |
 | `shortcuts.isPinSupported` | Dart → native | brak → bool (iOS zawsze false) |
 | `shortcuts.requestPin` | Dart → native | `AndroidCustomShortcut.toMap()` → bool (iOS zawsze false) |
@@ -95,7 +94,10 @@ jako extra `EXTRA_ACTION` z prefiksem `custom:`.
 1. **iOS: typy App Intents są statyczne** — nie da się tworzyć intentów w
    runtime z Darta. Custom intenty = szablon Swift w Runnerze hosta +
    `AssistantIntentBridge.shared.performAction(id:)`. Nie obiecuj inaczej w
-   docs.
+   docs. Task preset (Add/Complete/Query) też jest generowany do Runnera hosta
+   przez generator (`task_preset` != `none`); plugin **nie shipuje żadnych
+   AppIntentów** — inaczej nowy Xcode agreguje je do Shortcuts apki hosta i
+   nie da się ich wyłączyć.
 2. **iOS cold start**: standardowy host Flutter nie bootuje silnika przy
    background launch — intenty działają tylko gdy proces żyje. README musi
    to uczciwie deklarować. Headless engine = roadmap.

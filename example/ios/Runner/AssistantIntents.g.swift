@@ -20,12 +20,89 @@ struct ClearCompletedIntent: AppIntent, AppIntentConfirming {
     }
 }
 
-/// Re-exports the plugin's built-in task intents so App Intents metadata
-/// extraction finds them (requires iOS 17 at runtime for the re-export).
-@available(iOS 17.0, *)
-struct GeneratedAppIntentsPackage: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] {
-        [FlutterAssistantIntentsPackage.self]
+/// Adds a task to the app's list (task-preset wrapper).
+@available(iOS 16.0, *)
+struct AddTaskHostIntent: AppIntent, AppIntentConfirming {
+    static var title: LocalizedStringResource = "Add Task"
+    static var description = IntentDescription("Adds a new task to your list.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Title", requestValueDialog: "What should the task be called?")
+    var taskTitle: String
+
+    @Parameter(title: "Due date")
+    var dueDate: Date?
+
+    @Parameter(title: "Notes")
+    var notes: String?
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let result = try await AssistantIntentBridge.shared.performAddTask(
+            title: taskTitle, dueDate: dueDate, notes: notes, confirming: self
+        )
+        return .result(dialog: IntentDialog(stringLiteral:
+            result.message ?? (result.success ? "Done. Task added." : "Sorry, the task could not be added.")
+        ))
+    }
+}
+
+/// Marks a task as completed (task-preset wrapper).
+@available(iOS 16.0, *)
+struct CompleteTaskHostIntent: AppIntent, AppIntentConfirming {
+    static var title: LocalizedStringResource = "Complete Task"
+    static var description = IntentDescription("Marks a task from your list as done.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Task", requestValueDialog: "Which task should be completed?")
+    var taskTitle: String
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let result = try await AssistantIntentBridge.shared.performCompleteTask(
+            title: taskTitle, confirming: self
+        )
+        return .result(dialog: IntentDialog(stringLiteral:
+            result.message ?? (result.success ? "Done. Task completed." : "Sorry, I could not find that task.")
+        ))
+    }
+}
+
+/// Filter for QueryTasksHostIntent (task-preset wrapper).
+@available(iOS 16.0, *)
+enum HostTaskFilter: String, AppEnum {
+    case today
+    case all
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Task Filter"
+    static var caseDisplayRepresentations: [HostTaskFilter: DisplayRepresentation] = [
+        .today: "Today",
+        .all: "All",
+    ]
+}
+
+/// Reads back the user's tasks (task-preset wrapper).
+@available(iOS 16.0, *)
+struct QueryTasksHostIntent: AppIntent {
+    static var title: LocalizedStringResource = "Show Tasks"
+    static var description = IntentDescription("Tells you which tasks are on your list.")
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Filter", default: .today)
+    var filter: HostTaskFilter
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let tasks = try await AssistantIntentBridge.shared
+            .performQueryTasks(filter: filter.rawValue)
+            .filter { !$0.isCompleted }
+        let scope = filter == .today ? " for today" : ""
+        if tasks.isEmpty {
+            return .result(dialog: IntentDialog(stringLiteral: "You have no tasks\(scope)."))
+        }
+        let titles = tasks.prefix(5).map(\.title).joined(separator: ", ")
+        let suffix = tasks.count > 5 ? ", and \(tasks.count - 5) more" : ""
+        let plural = tasks.count == 1 ? "task" : "tasks"
+        return .result(dialog: IntentDialog(stringLiteral:
+            "You have \(tasks.count) \(plural)\(scope): " + titles + suffix + "."
+        ))
     }
 }
 
@@ -33,6 +110,37 @@ struct GeneratedAppIntentsPackage: AppIntentsPackage {
 @available(iOS 16.0, *)
 struct GeneratedAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: AddTaskHostIntent(),
+            phrases: [
+                "Add a task in \(.applicationName)",
+                "Add a task to \(.applicationName)",
+                "Create a task in \(.applicationName)",
+                "New task in \(.applicationName)",
+            ],
+            shortTitle: "Add Task",
+            systemImageName: "plus.circle"
+        )
+        AppShortcut(
+            intent: CompleteTaskHostIntent(),
+            phrases: [
+                "Complete a task in \(.applicationName)",
+                "Finish a task in \(.applicationName)",
+                "Mark a task done in \(.applicationName)",
+            ],
+            shortTitle: "Complete Task",
+            systemImageName: "checkmark.circle"
+        )
+        AppShortcut(
+            intent: QueryTasksHostIntent(),
+            phrases: [
+                "What are my tasks in \(.applicationName)",
+                "Show my \(.applicationName) tasks",
+                "What's on my \(.applicationName) list today",
+            ],
+            shortTitle: "Show Tasks",
+            systemImageName: "list.bullet.circle"
+        )
         AppShortcut(
             intent: ClearCompletedIntent(),
             phrases: [
@@ -45,12 +153,40 @@ struct GeneratedAppShortcuts: AppShortcutsProvider {
     }
 }
 
-/// Lets `AssistantIntents.instance.donateAction` donate the generated
-/// intents. Found by the plugin through its Objective-C name.
+/// Lets `AssistantIntents.instance` donate the generated intents. Found by
+/// the plugin through its Objective-C name.
 @objc(FlutterAssistantIntentsGeneratedDonations)
 final class GeneratedAssistantDonations: NSObject, AssistantGeneratedDonations {
     static func registerDonations() {
         guard #available(iOS 16.0, *) else { return }
+        AssistantIntentBridge.shared.registerDonation(forAction: "flutter_assistant_intents.add_task") { parameters in
+            guard let title = parameters["title"] as? String, !title.isEmpty else {
+                throw AssistantActionDonationError.missingParameter("title")
+            }
+            var intent = AddTaskHostIntent()
+            intent.taskTitle = title
+            if let dueDate = parameters["dueDate"] as? String {
+                intent.dueDate = AssistantIntentBridge.iso8601.date(from: dueDate)
+            }
+            intent.notes = parameters["notes"] as? String
+            _ = try await IntentDonationManager.shared.donate(intent: intent)
+        }
+        AssistantIntentBridge.shared.registerDonation(forAction: "flutter_assistant_intents.complete_task") { parameters in
+            guard let title = parameters["title"] as? String, !title.isEmpty else {
+                throw AssistantActionDonationError.missingParameter("title")
+            }
+            var intent = CompleteTaskHostIntent()
+            intent.taskTitle = title
+            _ = try await IntentDonationManager.shared.donate(intent: intent)
+        }
+        AssistantIntentBridge.shared.registerDonation(forAction: "flutter_assistant_intents.query_tasks") { parameters in
+            var intent = QueryTasksHostIntent()
+            if let raw = parameters["filter"] as? String,
+               let filter = HostTaskFilter(rawValue: raw) {
+                intent.filter = filter
+            }
+            _ = try await IntentDonationManager.shared.donate(intent: intent)
+        }
         AssistantIntentBridge.shared.registerDonation(forAction: "clear_completed") { _ in
             let intent = ClearCompletedIntent()
             _ = try await IntentDonationManager.shared.donate(intent: intent)

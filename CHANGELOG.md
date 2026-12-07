@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Task-preset intents are generated into the host Runner instead of being
+  shipped by the plugin.** The plugin no longer declares `AddTaskIntent`,
+  `CompleteTaskIntent`, `QueryTasksIntent` or its `AppShortcutsProvider`.
+  Modern Xcode aggregates App Intents from statically linked packages into the
+  host app's metadata, so those intents surfaced in the Shortcuts app even
+  with `task_preset: none` and could not be turned off. `task_preset: package`
+  is now a legacy alias of `wrappers` (both emit the intents into the Runner);
+  `none` emits nothing. The `AppIntentsPackage` re-export is no longer needed.
+
+### Removed
+
+- `AssistantDonations.swift` (backed the plugin's built-in task intents). Task
+  donations now route through `AssistantActionDonations` under the reserved
+  action ids `flutter_assistant_intents.add_task` / `.complete_task` /
+  `.query_tasks`, which the generator registers for the host-generated
+  wrappers. The `donateAddTask` / `donateCompleteTask` / `donateQueryTasks`
+  Dart API is unchanged.
+
 ## [1.6.0] - 2026-12-02
 
 ### Added

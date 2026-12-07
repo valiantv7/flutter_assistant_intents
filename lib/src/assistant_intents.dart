@@ -117,9 +117,9 @@ class AssistantIntents {
   /// Tells the system the user just added a task **in the app's own UI**, so
   /// it can suggest the action later.
   ///
-  /// - **iOS:** donates the built-in Add Task intent with these values via
-  ///   `IntentDonationManager`; Siri Suggestions, Spotlight and the Lock
-  ///   Screen learn from it.
+  /// - **iOS:** donates the generated Add Task task-preset intent with these
+  ///   values via `IntentDonationManager`; Siri Suggestions, Spotlight and
+  ///   the Lock Screen learn from it.
   /// - **Android:** reports the "Add task" app shortcut as used, which feeds
   ///   launcher ranking and shortcut predictions.
   ///
@@ -144,8 +144,9 @@ class AssistantIntents {
 
   /// Tells the system the user just completed a task in the app's own UI.
   ///
-  /// iOS donates the built-in Complete Task intent. Android has no matching
-  /// launcher shortcut, so this resolves without doing anything there.
+  /// iOS donates the generated Complete Task task-preset intent. Android has
+  /// no matching launcher shortcut, so this resolves without doing anything
+  /// there.
   /// See [donateAddTask] for when to call it.
   ///
   /// Throws [ArgumentError] when [title] is blank, and
@@ -160,8 +161,8 @@ class AssistantIntents {
 
   /// Tells the system the user just looked at their tasks in the app.
   ///
-  /// iOS donates the built-in Show Tasks intent with [filter]. Android
-  /// reports the "Today" app shortcut as used when [filter] is
+  /// iOS donates the generated Show Tasks task-preset intent with [filter].
+  /// Android reports the "Today" app shortcut as used when [filter] is
   /// [TaskQueryFilter.today]. See [donateAddTask] for when to call it.
   ///
   /// Throws [PlatformShortcutException] when the native donation fails.

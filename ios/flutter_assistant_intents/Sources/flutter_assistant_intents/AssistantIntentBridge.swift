@@ -82,7 +82,7 @@ public final class AssistantIntentBridge {
 
     /// ISO-8601 with fractional seconds first, plain fallback — matches
     /// Dart's `DateTime.toIso8601String()` output.
-    static let iso8601: ISO8601DateFormatter = {
+    public static let iso8601: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter

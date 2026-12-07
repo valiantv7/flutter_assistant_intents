@@ -314,9 +314,9 @@ await AssistantIntents.instance.donateAction(
 
 | Call | iOS | Android |
 |---|---|---|
-| `donateAddTask` | donates `AddTaskIntent` with the values | reports the "Add task" shortcut used |
-| `donateCompleteTask` | donates `CompleteTaskIntent` | no-op (no matching shortcut) |
-| `donateQueryTasks` | donates `QueryTasksIntent` with the filter | reports "Today" used (`today` filter only) |
+| `donateAddTask` | donates the task-preset Add Task intent with the values | reports the "Add task" shortcut used |
+| `donateCompleteTask` | donates the task-preset Complete Task intent | no-op (no matching shortcut) |
+| `donateQueryTasks` | donates the task-preset Show Tasks intent with the filter | reports "Today" used (`today` filter only) |
 | `reportAndroidShortcutUsed(id)` | no-op | reports that shortcut used |
 | `donateAction(action, parameters:)` | donates the custom intent bound to `action` | reports every plugin shortcut bound to `action` used |
 
@@ -362,7 +362,7 @@ dart run flutter_assistant_intents:generate          # (re)generates after every
 
 ```yaml
 # assistant_intents.yaml
-task_preset: package   # package (plugin built-ins, iOS 17+) | wrappers (generated into Runner, iOS 16+) | none
+task_preset: package   # package (legacy alias of wrappers) | wrappers (generated into Runner) | none
 
 actions:
   - id: order_coffee
@@ -389,7 +389,7 @@ The generator writes:
   [confirmation prompts](#confirmation-prompts-ios-26) and
   [`donateAction`](#donating-custom-actions) support built in), an
   `AppShortcutsProvider` with your Siri phrases, and the task-preset intents
-  (`wrappers`) or the `AppIntentsPackage` re-export (`package`). The file is
+  when `task_preset` is not `none`. The file is
   **registered in `project.pbxproj` automatically** (idempotent; Xcode
   synchronized-group projects need no registration).
 - **`lib/assistant_intents.g.dart`** — an action-id constant per action and
@@ -409,10 +409,12 @@ await AssistantIntents.instance.updateShortcuts(
 );
 ```
 
-`task_preset: wrappers` generates the AddTask/CompleteTask/QueryTasks intents
-directly into your Runner — use it when you need iOS 16.x or hit the
-framework metadata-extraction caveat. The config validates Apple's rules
-(app-name token in every phrase, max 10 App Shortcuts) at generation time.
+`task_preset: wrappers` and `package` both generate the
+AddTask/CompleteTask/QueryTasks intents directly into your Runner (`package`
+is a legacy alias kept for compatibility); `none` omits them entirely, so the
+Shortcuts app, Siri and Spotlight show only your custom actions. The config
+validates Apple's rules (app-name token in every phrase, max 10 App
+Shortcuts) at generation time.
 
 **Cleanup & safety rules:**
 
@@ -433,36 +435,15 @@ framework metadata-extraction caveat. The config validates Apple's rules
 The plugin requires **iOS 16.0+** (set `platform :ios, '16.0'` in your
 Podfile and the Runner deployment target).
 
-App Intents metadata is extracted from the **app target** at build time.
-Intents defined inside this plugin (a library) are only discovered when the
-host app re-exports them through an `AppIntentsPackage` (current SDKs mark
-the protocol iOS 17.0+). Add this once to your Runner target:
+App Intents metadata is extracted from the **app target** at build time, so
+`dart run flutter_assistant_intents:generate` writes every intent — custom
+actions and the task preset — directly into your Runner's
+`AssistantIntents.g.swift`. No `AppIntentsPackage` re-export is needed, and
+the intents are discovered on iOS 16 and in release/TestFlight builds alike.
 
-```swift
-import AppIntents
-import flutter_assistant_intents
-
-@available(iOS 17.0, *)
-struct RunnerAppIntentsPackage: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] {
-        [FlutterAssistantIntentsPackage.self]
-    }
-}
-```
-
-> **iOS 16.x caveat:** the `AppIntentsPackage` re-export requires iOS 17.
-> To surface the built-in intents on iOS 16 devices, declare thin wrapper
-> intents in the Runner target that call the plugin's public
-> `AssistantIntentBridge` — the wrappers live in the app target, so metadata
-> extraction sees them on any iOS 16 device.
-
-> **`use_frameworks!` / release-build caveat:** metadata extraction from
-> intents living in an embedded framework has known gaps in some
-> release/TestFlight configurations. If the built-in intents don't appear in
-> the Shortcuts app of a release build, declare thin wrapper intents in the
-> Runner (same pattern as above) — wrappers in the app target are always
-> extracted. Custom intents you declare via the generic action layer live in
-> the Runner already and are unaffected.
+> The plugin ships no intents of its own. `FlutterAssistantIntentsPackage`
+> remains in the API only so `AppIntentsPackage` re-exports written against
+> older versions still compile; it is not required and contributes nothing.
 
 ### Cold start
 

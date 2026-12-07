@@ -20,8 +20,8 @@ class GeneratorConfigException implements Exception {
 
 /// How the built-in task intents (AddTask/CompleteTask/QueryTasks) surface.
 enum TaskPresetMode {
-  /// Re-export the plugin's compiled intents via `AppIntentsPackage`
-  /// (iOS 17+ runtime for the re-export).
+  /// Legacy alias of [wrappers]: the plugin no longer ships compiled task
+  /// intents, so `package` emits the wrappers into the Runner target too.
   package,
 
   /// Generate the task intents directly in the Runner target — works on
@@ -212,7 +212,7 @@ class GeneratorConfig {
     }
     final taskPreset = TaskPresetMode.parse(root['task_preset']);
     final phraseShortcuts = actions.where((a) => a.phrases.isNotEmpty).length +
-        (taskPreset == TaskPresetMode.wrappers ? 3 : 0);
+        (taskPreset != TaskPresetMode.none ? 3 : 0);
     if (phraseShortcuts > 10) {
       throw GeneratorConfigException(
         'Apple allows at most 10 App Shortcuts per app; '
@@ -259,7 +259,7 @@ bool isGeneratedContent(String content) =>
         'flutter_assistant_intents:generate`');
 
 /// Emits the host's Swift file: custom intents, optional task-preset
-/// wrappers (or `AppIntentsPackage` re-export) and one `AppShortcutsProvider`.
+/// wrappers and one `AppShortcutsProvider`.
 String generateSwift(GeneratorConfig config) {
   final buffer = StringBuffer()
     ..writeln(_generatedHeader)
@@ -272,24 +272,12 @@ String generateSwift(GeneratorConfig config) {
     _writeCustomIntent(buffer, action);
   }
 
-  if (config.taskPreset == TaskPresetMode.wrappers) {
+  if (config.taskPreset != TaskPresetMode.none) {
     buffer.writeln(_taskWrapperIntents);
-  }
-  if (config.taskPreset == TaskPresetMode.package) {
-    buffer.writeln('''
-/// Re-exports the plugin's built-in task intents so App Intents metadata
-/// extraction finds them (requires iOS 17 at runtime for the re-export).
-@available(iOS 17.0, *)
-struct GeneratedAppIntentsPackage: AppIntentsPackage {
-    static var includedPackages: [any AppIntentsPackage.Type] {
-        [FlutterAssistantIntentsPackage.self]
-    }
-}
-''');
   }
 
   _writeShortcutsProvider(buffer, config);
-  _writeDonations(buffer, config.actions);
+  _writeDonations(buffer, config);
   return buffer.toString();
 }
 
@@ -358,7 +346,7 @@ struct ${action.swiftStructName}: AppIntent, AppIntentConfirming {
 void _writeShortcutsProvider(StringBuffer buffer, GeneratorConfig config) {
   final withPhrases =
       config.actions.where((a) => a.phrases.isNotEmpty).toList();
-  final hasWrappers = config.taskPreset == TaskPresetMode.wrappers;
+  final hasWrappers = config.taskPreset != TaskPresetMode.none;
   if (withPhrases.isEmpty && !hasWrappers) return;
 
   buffer.writeln('''
@@ -393,18 +381,64 @@ struct GeneratedAppShortcuts: AppShortcutsProvider {
 const String _generatedDonationsObjcName =
     'FlutterAssistantIntentsGeneratedDonations';
 
-/// Emits the class that registers a donation closure per custom intent,
-/// backing Dart `AssistantIntents.instance.donateAction`.
-void _writeDonations(StringBuffer buffer, List<ActionSpec> actions) {
-  if (actions.isEmpty) return;
+/// Reserved action ids for the task-preset donations. The plugin routes Dart
+/// `donateAddTask`/`donateCompleteTask`/`donateQueryTasks` through
+/// `AssistantActionDonations` under these ids, so the host-generated wrappers
+/// receive the donation. Dotted, so they can never collide with the
+/// snake_case action ids declared in YAML.
+const String _addTaskDonationAction = 'flutter_assistant_intents.add_task';
+const String _completeTaskDonationAction =
+    'flutter_assistant_intents.complete_task';
+const String _queryTasksDonationAction =
+    'flutter_assistant_intents.query_tasks';
+
+/// Donation closures for the task-preset wrappers.
+const String _taskDonations = '''
+        AssistantIntentBridge.shared.registerDonation(forAction: "$_addTaskDonationAction") { parameters in
+            guard let title = parameters["title"] as? String, !title.isEmpty else {
+                throw AssistantActionDonationError.missingParameter("title")
+            }
+            var intent = AddTaskHostIntent()
+            intent.taskTitle = title
+            if let dueDate = parameters["dueDate"] as? String {
+                intent.dueDate = AssistantIntentBridge.iso8601.date(from: dueDate)
+            }
+            intent.notes = parameters["notes"] as? String
+            _ = try await IntentDonationManager.shared.donate(intent: intent)
+        }
+        AssistantIntentBridge.shared.registerDonation(forAction: "$_completeTaskDonationAction") { parameters in
+            guard let title = parameters["title"] as? String, !title.isEmpty else {
+                throw AssistantActionDonationError.missingParameter("title")
+            }
+            var intent = CompleteTaskHostIntent()
+            intent.taskTitle = title
+            _ = try await IntentDonationManager.shared.donate(intent: intent)
+        }
+        AssistantIntentBridge.shared.registerDonation(forAction: "$_queryTasksDonationAction") { parameters in
+            var intent = QueryTasksHostIntent()
+            if let raw = parameters["filter"] as? String,
+               let filter = HostTaskFilter(rawValue: raw) {
+                intent.filter = filter
+            }
+            _ = try await IntentDonationManager.shared.donate(intent: intent)
+        }
+''';
+
+/// Emits the class that registers a donation closure per generated intent,
+/// backing Dart `donateAction` and the task-preset `donate*` methods.
+void _writeDonations(StringBuffer buffer, GeneratorConfig config) {
+  final actions = config.actions;
+  final withTaskPreset = config.taskPreset != TaskPresetMode.none;
+  if (actions.isEmpty && !withTaskPreset) return;
   if (!buffer.toString().endsWith('\n\n')) buffer.writeln();
   buffer.writeln('''
-/// Lets `AssistantIntents.instance.donateAction` donate the generated
-/// intents. Found by the plugin through its Objective-C name.
+/// Lets `AssistantIntents.instance` donate the generated intents. Found by
+/// the plugin through its Objective-C name.
 @objc($_generatedDonationsObjcName)
 final class GeneratedAssistantDonations: NSObject, AssistantGeneratedDonations {
     static func registerDonations() {
         guard #available(iOS 16.0, *) else { return }''');
+  if (withTaskPreset) buffer.write(_taskDonations);
   for (final action in actions) {
     final binding = action.parameters.isEmpty ? 'let' : 'var';
     buffer
@@ -601,8 +635,8 @@ String scaffoldTemplate() => r'''
 #
 # task_preset — how the built-in task intents (AddTask/CompleteTask/QueryTasks)
 # surface on iOS:
-#   package  — re-export the plugin's compiled intents (iOS 17+; default)
-#   wrappers — generate them into the Runner target (iOS 16.0+, most robust)
+#   package  — legacy alias of wrappers (kept for compatibility; default)
+#   wrappers — generate them into the Runner target (iOS 16.0+)
 #   none     — custom actions only
 task_preset: package
 

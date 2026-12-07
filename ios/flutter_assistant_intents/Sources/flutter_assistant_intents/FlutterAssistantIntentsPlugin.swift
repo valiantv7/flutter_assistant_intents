@@ -59,12 +59,9 @@ public class FlutterAssistantIntentsPlugin: NSObject, FlutterPlugin {
             result(nil)
 
         case "shortcuts.update":
-            // Android publishes dynamic shortcuts here; on iOS the App
-            // Shortcuts are static metadata, we only refresh parameter-based
-            // phrase suggestions.
-            if #available(iOS 16.0, *) {
-                AssistantShortcuts.updateAppShortcutParameters()
-            }
+            // Android publishes dynamic shortcuts here. On iOS the App
+            // Shortcuts are static metadata generated into the Runner, so
+            // there is nothing to refresh.
             result(nil)
 
         case "donations.addTask", "donations.completeTask", "donations.queryTasks":
@@ -112,23 +109,27 @@ public class FlutterAssistantIntentsPlugin: NSObject, FlutterPlugin {
         }
     }
 
+    /// Backs Dart `donateAddTask`/`donateCompleteTask`/`donateQueryTasks`. The
+    /// task-preset intents live in the host's Runner, so this reaches them
+    /// through the same donation registry as `donateAction`, under the
+    /// reserved ids the generator registers.
     private func donate(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-        guard #available(iOS 16.0, *) else {
-            result(nil)
-            return
+        let action: String
+        switch call.method {
+        case "donations.addTask":
+            action = "flutter_assistant_intents.add_task"
+        case "donations.completeTask":
+            action = "flutter_assistant_intents.complete_task"
+        default:
+            action = "flutter_assistant_intents.query_tasks"
         }
         let arguments = call.arguments as? [String: Any] ?? [:]
-        let method = call.method
         Task {
             do {
-                switch method {
-                case "donations.addTask":
-                    try await AssistantDonations.donateAddTask(arguments)
-                case "donations.completeTask":
-                    try await AssistantDonations.donateCompleteTask(arguments)
-                default:
-                    try await AssistantDonations.donateQueryTasks(arguments)
-                }
+                _ = try await AssistantActionDonations.shared.donate(
+                    action: action,
+                    parameters: arguments
+                )
                 DispatchQueue.main.async { result(nil) }
             } catch {
                 DispatchQueue.main.async {

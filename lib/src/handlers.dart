@@ -33,7 +33,8 @@ typedef AssistantActionHandler = Future<AssistantTaskResult> Function(
 /// mixed freely:
 ///
 /// - **Task preset** ([onAddTask], [onCompleteTask], [onQueryTasks]) —
-///   backs the plugin's built-in intents and shortcuts for task/todo apps.
+///   backs the generated task-preset intents and shortcuts for task/todo
+///   apps.
 /// - **Generic actions** ([onAction]) — backs custom `AppIntent`s declared
 ///   in the host's iOS Runner and [AndroidCustomShortcut]s, identified by an
 ///   app-defined action id. Use this to expose any domain, not just tasks.
